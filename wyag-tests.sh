@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -e
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
 
 function step() {
     pos=$(caller)
@@ -8,13 +10,9 @@ function step() {
 
 wyag=$(realpath ./wyag)
 
-testdir=/tmp/wyag-tests
-if [[ -e $testdir ]]; then
-    rm -rf $testdir/*
-else
-    mkdir $testdir
-fi
-cd $testdir
+testdir=$(mktemp -d "${TMPDIR:-/tmp}/wyag-tests.XXXXXX")
+trap 'rm -rf -- "$testdir"' EXIT
+cd "$testdir"
 step "working on $(pwd)"
 
 step Create repos
@@ -167,6 +165,59 @@ cd ../right
 git ls-files > ../file2
 cd ..
 cmp file1 file2
+
+step "ls-files path quoting"
+quote_repo="$testdir/ls-files-quoting"
+"$wyag" init "$quote_repo" > /dev/null
+cd "$quote_repo"
+printf 'alpha\n' > notes.txt
+printf 'before\n' > "second file.txt"
+git add notes.txt "second file.txt"
+GIT_AUTHOR_DATE="2010-01-01 01:02:03 +0100" \
+               GIT_AUTHOR_NAME="wyag-tests.sh" \
+               GIT_AUTHOR_EMAIL="wyag@example.com" \
+               GIT_COMMITTER_DATE="2010-01-01 01:02:03 +0100" \
+               GIT_COMMITTER_NAME="wyag-tests.sh" \
+               GIT_COMMITTER_EMAIL="wyag@example.com" \
+               git commit --no-gpg-sign -m "Initial quoting test state" > /dev/null
+
+printf 'alpha staged\n' > notes.txt
+git add -- notes.txt
+printf 'after\n' > "second file.txt"
+printf 'quoted path\n' > "path with spaces.txt"
+printf 'literal wildcard\n' > 'literal*.txt'
+printf 'unrelated match\n' > literal-match.txt
+arguments=("path with spaces.txt" "literal*.txt")
+for i in "${!arguments[@]}"; do
+    printf 'argument[%s]=<%s>\n' "$i" "${arguments[$i]}"
+done
+"$wyag" add "${arguments[@]}"
+"$wyag" ls-files > "$testdir/quoted-wyag"
+git ls-files > "$testdir/quoted-git"
+cmp "$testdir/quoted-wyag" "$testdir/quoted-git"
+
+if git ls-files --error-unmatch -- literal-match.txt > /dev/null 2>&1; then
+    echo "Unexpectedly staged unrelated wildcard match" >&2
+    exit 1
+fi
+git diff --cached --quiet -- notes.txt && {
+    echo "Expected notes.txt to have a staged change" >&2
+    exit 1
+}
+git diff --quiet -- "second file.txt" && {
+    echo "Expected second file.txt to have an unstaged change" >&2
+    exit 1
+}
+
+git ls-files --stage > "$testdir/index-before-missing-path"
+if "$wyag" add 'missing*.txt' > "$testdir/missing-path-output" 2>&1; then
+    echo "Expected missing wildcard path to be rejected" >&2
+    exit 1
+fi
+git ls-files --stage > "$testdir/index-after-missing-path"
+cmp "$testdir/index-before-missing-path" "$testdir/index-after-missing-path"
+echo "PASS: missing wildcard path rejected without changing the index"
+cd "$testdir"
 
 gitignore_prepare() {
     mkdir -p a/b/c/
