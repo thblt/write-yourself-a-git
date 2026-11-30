@@ -24,7 +24,7 @@
 #+LANGUAGE: en
 #+OPTIONS: ':t ^:nil
 
-#+SETUPFILE: lib/org-html-themes/org/theme-readtheorg-local.setup
+#+SETUPFILE: lib/org-html-themes/org/setup/html-theme-readtheorg-local.setup
 
 * Introduction
 :PROPERTIES:
